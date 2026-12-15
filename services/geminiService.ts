@@ -1,52 +1,32 @@
-import { GoogleGenAI } from "@google/genai";
 import { Message, GroundingSource } from '../types';
-
-const apiKey = import.meta.env.VITE_API_KEY;
-
-if (!apiKey) {
-  throw new Error("VITE_API_KEY is not set. Please add it to your .env file.");
-}
-
-const ai = new GoogleGenAI({ apiKey });
 
 interface GeminiResponse {
   text: string;
   sources: GroundingSource[];
 }
 
+// The API key must never reach the browser. This client only talks to our
+// own backend endpoint (/api/generate), which holds GEMINI_API_KEY
+// server-side. See server.ts.
 export const generateResponse = async (history: Message[], newMessage: string): Promise<GeminiResponse> => {
   try {
-    const contents = [
-      ...history.map(msg => ({
-        role: msg.role,
-        parts: [{ text: msg.text }]
-      })),
-      {
-        role: 'user',
-        parts: [{ text: newMessage }]
-      }
-    ];
+    const res = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ history, newMessage }),
+    });
 
-    const result = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents,
-      tools: [{ googleSearch: {} }]
-    } as any);
+    if (!res.ok) {
+      throw new Error(`Backend returned ${res.status}`);
+    }
 
-    const response = result.candidates[0];
-    const text = response.content.parts[0].text;
-    const groundingChunks = response.groundingMetadata?.groundingChunks || [];
-
-    const sources: GroundingSource[] = groundingChunks
-      .map((chunk: any) => ({
-        uri: chunk.web?.uri,
-        title: chunk.web?.title,
-      }))
-      .filter((source: any): source is GroundingSource => source.uri && source.title);
-
-    return { text, sources };
+    const data = await res.json();
+    return {
+      text: data.text ?? '',
+      sources: Array.isArray(data.sources) ? data.sources : [],
+    };
   } catch (error) {
-    console.error("Error generating response from Gemini API:", error);
-    throw new Error("Failed to get a response from the AI. Please check your API key and network connection, and ensure the key is not restricted.");
+    console.error('Error generating response:', error);
+    throw new Error('Failed to get a response from the AI. Please check that the backend is running.');
   }
 };
