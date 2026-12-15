@@ -1,119 +1,46 @@
-# Gemini Search Chatbox
+# Gemini Search Chatbot
 
-A responsive, stylish chatbot interface powered by the Gemini 2.5 Flash model with Google Search grounding capabilities. This project features conversation persistence using local storage, full markdown rendering for AI responses, and a clean, user-friendly design inspired by modern AI chat applications.
-
----
+A responsive chatbot interface powered by Gemini (default `gemini-3.8-flash`, configurable via `LLM_MODEL`) with Google Search grounding, conversation persistence in local storage, markdown rendering, and source citing.
 
 ## Live Demo
 
-**[https://gemini-search-chatbox.vercel.app/](https://gemini-search-chatbox.vercel.app/)**
+**https://gemini-search-chatbox.vercel.app/**
 
----
+## Architecture / API key safety
 
-## Features
+The browser never sees the Gemini API key. The client calls `POST /api/generate`, implemented as a Vercel Function in `api/generate.ts`, which reads `GEMINI_API_KEY` from server-side environment variables.
 
--   **Powered by Gemini 2.5 Flash**: Utilizes a powerful and fast model for generating responses.
--   **Google Search Grounding**: Provides up-to-date and factual answers by grounding responses in Google Search results.
--   **Responsive Design**: A mobile-first interface that works seamlessly across all screen sizes.
--   **Markdown Rendering**: AI responses are parsed and displayed with rich formatting (headings, lists, code blocks, etc.).
--   **Conversation History**: Your chat history is automatically saved to your browser's local storage.
--   **Source Citing**: Displays the web sources used by the model to generate its response.
--   **Copy-to-Clipboard**: Easily copy any message with a single click.
--   **Modern UI/UX**: Includes a typing indicator, smooth auto-scrolling, and a clear, intuitive layout.
--   **Secure API Key Handling**: Uses environment variables to keep your API key safe and out of version control.
+> **Never configure the key as `VITE_API_KEY` or any `VITE_`-prefixed variable.** Vite embeds those into the public JavaScript bundle; the previous deployment exposed the key that way, it was harvested, and the Google Cloud project was suspended for hijacked-resource abuse (Dec 2026). The old key must be revoked, not reused.
 
-## Technologies Used
+`server.ts` is an optional local Express equivalent of the same endpoint.
 
--   **React 19** & **TypeScript**
--   **@google/genai**: The official Google Gemini API client library.
--   **Tailwind CSS**: For styling, loaded via a CDN.
--   **marked.js**: For parsing Markdown in AI responses.
--   **DOMPurify**: To sanitize HTML output from Markdown and prevent XSS attacks.
+## Running locally
 
----
+Prerequisites: Node.js 18+, a Gemini API key from Google AI Studio.
 
-## Running Locally
+```bash
+npm install
+# .env (server-side only, never VITE_-prefixed)
+GEMINI_API_KEY=<your key>
+LLM_MODEL=gemini-3.8-flash
+npm run dev
+```
 
-To run this application on your local machine, follow these steps.
+For the `/api/generate` endpoint locally, use `vercel dev`, or run the Express server in `server.ts`.
 
-### Prerequisites
+## Deployment (Vercel)
 
--   [Node.js](https://nodejs.org/) (version 18 or higher is recommended) and npm.
--   A text editor (like VS Code).
+1. Import the repo in Vercel.
+2. In Project Settings > Environment Variables, set `GEMINI_API_KEY` (new, restricted key) and optionally `LLM_MODEL`. Remove any `VITE_API_KEY` variable.
+3. Deploy. `api/generate.ts` is picked up automatically as a Vercel Function.
 
-### Step 1: Get the Code
+## Security checklist
 
-Clone the repository or download the source code into a local directory.
+- Revoke any key that was ever shipped client-side.
+- Restrict the new key to the Generative Language API.
+- Set Google Cloud quota limits and a budget alert.
+- The function includes basic rate limiting and request size caps; quotas are the real ceiling.
 
-### Step 2: Get a Gemini API Key
+## Technologies
 
-1.  Go to the [Google AI Studio](https://aistudio.google.com/).
-2.  Sign in with your Google account.
-3.  Click on **"Get API key"** and create a new API key.
-4.  Copy the key and keep it safe.
-
-### Step 3: Configure the API Key
-
-This project uses a `.env` file to securely manage your API key for local development. This file is ignored by Git, so your key will not be committed.
-
-For the Vite development server to expose the key to the application, it **must** be prefixed with `VITE_`.
-
-1.  In the root of the project, create a file named `.env`.
-2.  Add the `VITE_API_KEY` variable and set its value to the key you copied from Google AI Studio. Your file should look like this:
-    ```dotenv
-    # .env
-    VITE_API_KEY="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-    ```
-
-### Step 4: Run the Application
-
-1.  Open your terminal in the project's root directory.
-2.  Install the necessary packages by running:
-    ```bash
-    npm install
-    ```
-3.  Start the local development server:
-    ```bash
-    npm run dev
-    ```
-4.  Open the URL provided in the terminal (usually `http://localhost:5173`) in your browser to use the chatbox.
-
----
-
-## Deployment to Vercel
-
-This project is deployed on Vercel for production.
-
-### Steps to Deploy
-
-1.  Install Vercel CLI:
-    ```bash
-    npm install -g vercel
-    ```
-2.  Login to Vercel:
-    ```bash
-    vercel login
-    ```
-3.  Deploy the project:
-    ```bash
-    vercel
-    ```
-4.  Add the API key as an environment variable in Vercel:
-    ```bash
-    vercel env add VITE_API_KEY
-    ```
-    Select Production, Preview, and Development environments, then paste your API key.
-
-5.  Deploy to production:
-    ```bash
-    vercel --prod
-    ```
-
-### :warning: Security Warning for Production
-
-Exposing an API key on the client-side (in your public JavaScript files) is a major security risk. The `VITE_API_KEY` environment variable gets embedded into your public code during build.
-
-For a public website, you must take steps to protect this key.
-
--   **Minimum Security**: Go to the Google Cloud Console and add **API key restrictions**. Restrict the key so it can *only* be used from your specific Vercel domain.
--   **Best Practice**: For a production application, the proper solution is to create a backend server (a "proxy") that securely stores the key and makes API calls on behalf of the client.
+React 19, TypeScript, Vite, `@google/genai` (server-side only), Tailwind CSS via CDN, marked.js, DOMPurify.
