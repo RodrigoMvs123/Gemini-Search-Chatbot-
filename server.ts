@@ -9,6 +9,7 @@ const port = process.env.PORT || 3001;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+app.set('trust proxy', 1); // trust first proxy hop so req.ip is the real client IP
 app.use(express.json({ limit: '256kb' }));
 
 // --- API key setup (server-side only; never expose to the client) ---
@@ -44,7 +45,7 @@ app.post('/api/generate', async (req, res) => {
     }
 
     const { history, newMessage } = req.body ?? {};
-    if (typeof newMessage !== 'string' || !newMessage.trim() || newMessage.length > 8000) {
+    if (typeof newMessage !== 'string' || !newMessage.trim() || newMessage.length > 4000) {
       return res.status(400).json({ error: 'Invalid newMessage.' });
     }
     const safeHistory = Array.isArray(history) ? history.slice(-20) : [];
@@ -52,7 +53,7 @@ app.post('/api/generate', async (req, res) => {
     const contents = [
       ...safeHistory.map((msg: any) => ({
         role: msg.role === 'model' ? 'model' : 'user',
-        parts: [{ text: String(msg.text ?? '') }],
+        parts: [{ text: String(msg.text ?? '').slice(0, 4000) }],
       })),
       { role: 'user', parts: [{ text: newMessage }] },
     ];

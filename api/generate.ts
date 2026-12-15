@@ -39,8 +39,12 @@ export default {
       return json({ error: 'GEMINI_API_KEY is not set on the server.' }, 500);
     }
 
+    // x-real-ip is set by Vercel's edge; the first x-forwarded-for entry is
+    // client-supplied and spoofable, so only fall back to its last entry.
     const ip =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+      request.headers.get('x-real-ip')?.trim() ||
+      request.headers.get('x-forwarded-for')?.split(',').pop()?.trim() ||
+      'unknown';
     if (rateLimited(ip)) {
       return json({ error: 'Too many requests. Please wait a minute.' }, 429);
     }
