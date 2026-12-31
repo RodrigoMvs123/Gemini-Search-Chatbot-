@@ -4,7 +4,9 @@
 // Never rename it to VITE_* — Vite embeds those into the public JS bundle.
 import { GoogleGenAI } from '@google/genai';
 
-const model = process.env.LLM_MODEL || 'gemini-3.8-flash';
+const model = process.env.LLM_MODEL || 'gemini-3.5-flash-lite';
+const searchGroundingEnabled =
+  process.env.ENABLE_SEARCH_GROUNDING?.trim().toLowerCase() !== 'false';
 
 // Best-effort per-instance rate limit (serverless instances are ephemeral,
 // so treat this as a speed bump, not a hard quota — set Google Cloud
@@ -26,6 +28,15 @@ function json(body: unknown, status = 200): Response {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+function isQuotaError(error: unknown): boolean {
+  const candidate = error as { status?: unknown; code?: unknown; message?: unknown };
+  if (candidate?.status === 429 || candidate?.code === 429) {
+    return true;
+  }
+  const message = String(candidate?.message ?? error ?? '');
+  return /RESOURCE_EXHAUSTED|quota/i.test(message);
 }
 
 export default {
@@ -75,23 +86,54 @@ export default {
       { role: 'user', parts: [{ text: newMessage }] },
     ];
 
-    try {
-      const ai = new GoogleGenAI({ apiKey });
-      const result: any = await ai.models.generateContent({
+    const ai = new GoogleGenAI({ apiKey });
+    const generate = (grounded: boolean) =>
+      ai.models.generateContent({
         model,
         contents,
-        config: { tools: [{ googleSearch: {} }] },
+        ...(grounded ? { config: { tools: [{ googleSearch: {} }] } } : {}),
       } as any);
+
+    try {
+      let result: any;
+      let grounded = searchGroundingEnabled;
+      let warning: string | undefined;
+
+      if (!searchGroundingEnabled) {
+        warning = 'Search grounding is disabled by ENABLE_SEARCH_GROUNDING=false.';
+      }
+
+      try {
+        result = await generate(grounded);
+      } catch (error) {
+        // Free-tier Gemini 3+ projects can have zero Search-grounding quota
+        // while text quota remains available. Retry once without the tool
+        // only for quota errors; auth/model errors must still surface.
+        if (!grounded || !isQuotaError(error)) {
+          throw error;
+        }
+        grounded = false;
+        warning =
+          'Search grounding quota was unavailable, so this answer is ungrounded and has no sources.';
+        result = await generate(false);
+      }
 
       const candidate = result.candidates?.[0];
       const text =
         candidate?.content?.parts?.map((part: any) => part.text || '').join('') || '';
-      const groundingChunks = candidate?.groundingMetadata?.groundingChunks || [];
+      const groundingChunks = grounded
+        ? candidate?.groundingMetadata?.groundingChunks || []
+        : [];
       const sources = groundingChunks
         .map((chunk: any) => ({ uri: chunk.web?.uri, title: chunk.web?.title }))
         .filter((source: any) => source.uri && source.title);
 
-      return json({ text, sources });
+      return json({
+        text,
+        sources,
+        grounded,
+        ...(warning ? { warning } : {}),
+      });
     } catch (error) {
       console.error('Error in /api/generate:', error);
       return json({ error: 'Failed to generate response from AI.' }, 500);

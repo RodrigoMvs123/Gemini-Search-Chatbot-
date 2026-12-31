@@ -1,6 +1,6 @@
 # Gemini Search Chatbot
 
-A responsive chatbot interface powered by Gemini (default `gemini-3.8-flash`, configurable via `LLM_MODEL`) with Google Search grounding, conversation persistence in local storage, markdown rendering, and source citing.
+A responsive chatbot interface powered by Gemini (default `gemini-3.5-flash-lite`, configurable via `LLM_MODEL`) with optional Google Search grounding, conversation persistence in local storage, markdown rendering, and source citing when grounding succeeds.
 
 ## Live Demo
 
@@ -14,6 +14,10 @@ The browser never sees the Gemini API key. The client calls `POST /api/generate`
 
 `server.ts` is an optional local Express equivalent of the same endpoint.
 
+## Search grounding on Free tier
+
+Search grounding is attempted by default and can be disabled with `ENABLE_SEARCH_GROUNDING=false`. In Rodrigo's Free-tier project, Gemini 3+ Search-grounding quota is 0, so a grounded call can fail with quota/resource-exhausted even while text quota remains available. In that case the server retries once without the `googleSearch` tool and returns the text with `sources: []`, `grounded: false`, and a warning. Enabling billing on the Google project enables Gemini 3+ grounding quota.
+
 ## Running locally
 
 Prerequisites: Node.js 18+, a Gemini API key from Google AI Studio.
@@ -22,7 +26,8 @@ Prerequisites: Node.js 18+, a Gemini API key from Google AI Studio.
 npm install
 # .env (server-side only, never VITE_-prefixed)
 GEMINI_API_KEY=<your key>
-LLM_MODEL=gemini-3.8-flash
+LLM_MODEL=gemini-3.5-flash-lite
+ENABLE_SEARCH_GROUNDING=true
 npm run dev
 ```
 
@@ -31,7 +36,7 @@ For the `/api/generate` endpoint locally, use `vercel dev`, or run the Express s
 ## Deployment (Vercel)
 
 1. Import the repo in Vercel.
-2. In Project Settings > Environment Variables, set `GEMINI_API_KEY` (new, restricted key) and optionally `LLM_MODEL`. Remove any `VITE_API_KEY` variable.
+2. In Project Settings > Environment Variables, set `GEMINI_API_KEY` (new, restricted key) and optionally `LLM_MODEL` / `ENABLE_SEARCH_GROUNDING`. Remove any `VITE_API_KEY` variable.
 3. Deploy. `api/generate.ts` is picked up automatically as a Vercel Function.
 
 ## Security checklist

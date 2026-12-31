@@ -19,10 +19,19 @@ if (!apiKey) {
 }
 const ai = new GoogleGenAI({ apiKey });
 
-// Model is configurable; default to the current free-tier Flash model.
-// gemini-2.5-flash is deprecated and routes to gemini-3.5-flash-lite
-// since 2026-12-01, so it should no longer be hardcoded.
-const model = process.env.LLM_MODEL || 'gemini-3.8-flash';
+// Model is configurable; default to the current free-tier Flash-Lite model.
+const model = process.env.LLM_MODEL || 'gemini-3.5-flash-lite';
+const searchGroundingEnabled =
+  process.env.ENABLE_SEARCH_GROUNDING?.trim().toLowerCase() !== 'false';
+
+function isQuotaError(error: unknown): boolean {
+  const candidate = error as { status?: unknown; code?: unknown; message?: unknown };
+  if (candidate?.status === 429 || candidate?.code === 429) {
+    return true;
+  }
+  const message = String(candidate?.message ?? error ?? '');
+  return /RESOURCE_EXHAUSTED|quota/i.test(message);
+}
 
 // --- Simple in-memory rate limit (per IP) ---
 const WINDOW_MS = 60_000;
@@ -58,20 +67,50 @@ app.post('/api/generate', async (req, res) => {
       { role: 'user', parts: [{ text: newMessage }] },
     ];
 
-    const result: any = await ai.models.generateContent({
-      model,
-      contents,
-      tools: [{ googleSearch: {} }],
-    } as any);
+    const generate = (grounded: boolean) =>
+      ai.models.generateContent({
+        model,
+        contents,
+        ...(grounded ? { config: { tools: [{ googleSearch: {} }] } } : {}),
+      } as any);
+
+    let result: any;
+    let grounded = searchGroundingEnabled;
+    let warning: string | undefined;
+
+    if (!searchGroundingEnabled) {
+      warning = 'Search grounding is disabled by ENABLE_SEARCH_GROUNDING=false.';
+    }
+
+    try {
+      result = await generate(grounded);
+    } catch (error) {
+      // Retry once without Search grounding only for quota errors, matching
+      // api/generate.ts. Auth/model errors must still surface.
+      if (!grounded || !isQuotaError(error)) {
+        throw error;
+      }
+      grounded = false;
+      warning =
+        'Search grounding quota was unavailable, so this answer is ungrounded and has no sources.';
+      result = await generate(false);
+    }
 
     const candidate = result.candidates?.[0];
     const text = candidate?.content?.parts?.map((p: any) => p.text || '').join('') || '';
-    const groundingChunks = candidate?.groundingMetadata?.groundingChunks || [];
+    const groundingChunks = grounded
+      ? candidate?.groundingMetadata?.groundingChunks || []
+      : [];
     const sources = groundingChunks
       .map((chunk: any) => ({ uri: chunk.web?.uri, title: chunk.web?.title }))
       .filter((s: any) => s.uri && s.title);
 
-    res.json({ text, sources });
+    res.json({
+      text,
+      sources,
+      grounded,
+      ...(warning ? { warning } : {}),
+    });
   } catch (error) {
     console.error('Error in /api/generate:', error);
     res.status(500).json({ error: 'Failed to generate response from AI.' });
